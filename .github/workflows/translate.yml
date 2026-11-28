@@ -2,7 +2,7 @@ name: Translate channel
 
 on:
   schedule:
-    - cron: "*/10 * * * *"   # каждые 10 минут
+    - cron: "*/5 * * * *"    # каждые 5 минут
   workflow_dispatch:          # кнопка ручного запуска
 
 permissions:

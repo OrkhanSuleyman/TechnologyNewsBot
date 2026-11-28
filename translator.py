@@ -40,6 +40,17 @@ def parse_posts(html):
             for br in text_div.find_all("br"):
                 br.replace_with("\n")
             text = text_div.get_text().strip()
+
+        # Опросы (poll): вопрос + варианты ответа
+        poll_q = msg.select_one("[class*=poll_question]")
+        if poll_q:
+            options = [o.get_text(" ", strip=True)
+                       for o in msg.select("[class*=poll_option_text]")]
+            poll_text = "📊 " + poll_q.get_text(" ", strip=True)
+            if options:
+                poll_text += "\n" + "\n".join(f"• {o}" for o in options)
+            text = (text + "\n\n" + poll_text).strip()
+
         posts.append((post_id, text))
     posts.sort()
     return posts

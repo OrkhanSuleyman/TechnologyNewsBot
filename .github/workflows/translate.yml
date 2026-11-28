@@ -1,0 +1,40 @@
+name: Translate channel
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # каждые 10 минут
+  workflow_dispatch:          # кнопка ручного запуска
+
+permissions:
+  contents: write
+
+concurrency:
+  group: translator
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: Translate and send
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          CHANNEL: technologyinsiders
+        run: python translator.py
+
+      - name: Save last post id
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add last_id.txt
+          git diff --cached --quiet || git commit -m "update last_id"
+          git push

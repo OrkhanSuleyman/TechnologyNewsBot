@@ -1,0 +1,113 @@
+"""
+Читает публичный Telegram-канал, переводит новые посты на русский
+и отправляет их тебе через Telegram-бота.
+
+Переменные окружения:
+  BOT_TOKEN  - токен бота от @BotFather
+  CHAT_ID    - твой chat id (узнать у @userinfobot)
+  CHANNEL    - имя канала без @ (по умолчанию technologyinsiders)
+"""
+import os
+import time
+from pathlib import Path
+
+import requests
+from bs4 import BeautifulSoup
+from deep_translator import GoogleTranslator
+
+BOT_TOKEN = os.environ["BOT_TOKEN"]
+CHAT_ID = os.environ["CHAT_ID"]
+CHANNEL = os.environ.get("CHANNEL", "technologyinsiders")
+STATE_FILE = Path(__file__).parent / "last_id.txt"
+
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+
+
+def fetch_posts():
+    """Возвращает список (id, текст) последних ~20 постов, от старых к новым."""
+    html = requests.get(f"https://t.me/s/{CHANNEL}", headers=HEADERS, timeout=30).text
+    return parse_posts(html)
+
+
+def parse_posts(html):
+    soup = BeautifulSoup(html, "html.parser")
+    posts = []
+    for msg in soup.select("div.tgme_widget_message[data-post]"):
+        post_id = int(msg["data-post"].split("/")[-1])
+        text_div = msg.select_one("div.tgme_widget_message_text")
+        text = ""
+        if text_div:
+            for br in text_div.find_all("br"):
+                br.replace_with("\n")
+            text = text_div.get_text().strip()
+        posts.append((post_id, text))
+    posts.sort()
+    return posts
+
+
+def translate(text):
+    """Переводит текст кусками (лимит Google ~5000 символов)."""
+    chunks, current = [], ""
+    for para in text.split("\n"):
+        if len(current) + len(para) + 1 > 4500:
+            chunks.append(current)
+            current = ""
+        current += para + "\n"
+    chunks.append(current)
+
+    tr = GoogleTranslator(source="auto", target="ru")
+    result = []
+    for chunk in chunks:
+        if chunk.strip():
+            result.append(tr.translate(chunk) or chunk)
+        else:
+            result.append(chunk)
+    return "\n".join(result).strip()
+
+
+def send(text):
+    """Отправляет сообщение, режет на части по 4000 символов (лимит Telegram 4096)."""
+    for i in range(0, len(text), 4000):
+        r = requests.post(
+            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+            data={"chat_id": CHAT_ID, "text": text[i:i + 4000]},
+            timeout=30,
+        )
+        r.raise_for_status()
+        time.sleep(1)
+
+
+def main():
+    posts = fetch_posts()
+    if not posts:
+        print("Посты не найдены")
+        return
+
+    last_id = int(STATE_FILE.read_text().strip()) if STATE_FILE.exists() else None
+
+    if last_id is None:
+        # Первый запуск: отправляем только самый свежий пост, чтобы не заспамить
+        new_posts = posts[-1:]
+    else:
+        new_posts = [p for p in posts if p[0] > last_id]
+
+    for post_id, text in new_posts:
+        link = f"https://t.me/{CHANNEL}/{post_id}"
+        if text:
+            try:
+                body = translate(text)
+            except Exception as e:
+                print(f"Ошибка перевода {post_id}: {e}")
+                body = text  # если перевод упал — шлём оригинал
+        else:
+            body = "📷 Пост без текста (фото/видео)"
+        send(f"{body}\n\n🔗 Оригинал: {link}")
+        STATE_FILE.write_text(str(post_id))
+        print(f"Отправлен пост {post_id}")
+
+    if not new_posts:
+        print("Новых постов нет")
+
+
+if __name__ == "__main__":
+    main()

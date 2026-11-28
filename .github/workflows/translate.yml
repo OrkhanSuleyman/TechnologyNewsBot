@@ -1,12 +1,19 @@
 name: Translate channel
 
+# Бесплатное расписание GitHub (schedule) для этого репозитория не срабатывает,
+# поэтому бот работает «цепочкой»: каждый запуск ~55 минут проверяет канал
+# раз в 5 минут, а в конце сам запускает следующий запуск.
+# schedule оставлен как запасной вариант, если цепочка прервётся.
+# Чтобы остановить бота: Actions → Translate channel → ⋯ → Disable workflow.
+
 on:
   schedule:
-    - cron: "*/5 * * * *"    # каждые 5 минут
-  workflow_dispatch:          # кнопка ручного запуска
+    - cron: "17 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: translator
@@ -15,6 +22,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
 
@@ -24,18 +32,28 @@ jobs:
 
       - run: pip install -r requirements.txt
 
-      - name: Translate and send
+      - name: Check channel every 5 minutes (~55 min)
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           CHANNEL: technologyinsiders
-        run: python translator.py
-
-      - name: Save last post id
-        if: always()
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add last_id.txt
-          git diff --cached --quiet || git commit -m "update last_id"
-          git push
+          for i in $(seq 1 11); do
+            echo "=== Проверка $i ==="
+            python translator.py || echo "Скрипт упал, попробую через 5 минут"
+            git add last_id.txt
+            if ! git diff --cached --quiet; then
+              git commit -m "update last_id" -q
+              git pull --rebase -q origin main && git push -q || echo "push не удался"
+            fi
+            [ "$i" -lt 11 ] && sleep 300
+          done
+
+      - name: Start next run
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST repos/${{ github.repository }}/actions/workflows/translate.yml/dispatches -f ref=main

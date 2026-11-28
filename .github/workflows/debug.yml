@@ -1,0 +1,16 @@
+name: debug
+on: workflow_dispatch
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -s -A "Mozilla/5.0" "https://t.me/s/technologyinsiders?before=972" -o p.html
+          python3 - <<'PY'
+          import re
+          h=open('p.html').read()
+          i=h.find('data-post="technologyinsiders/971"')
+          j=h.find('data-post="technologyinsiders/972"')
+          s=h[i:j if j>i else i+6000]
+          print(re.sub(r'<svg.*?</svg>','',s,flags=re.S)[:5000])
+          PY
